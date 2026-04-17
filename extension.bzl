@@ -87,6 +87,21 @@ _default_tag = tag_class(
             mandatory = False,
             default = Label("@yosys//:yosys_share"),
         ),
+        "gnumake_cc": attr.label(
+            mandatory = False,
+            cfg = "exec",
+            doc = "Optional hermetic C compiler for bootstrapping the " +
+                  "@gnumake repo. Without it, the `make` binary is built " +
+                  "with the host `cc`, which produces host-dependent " +
+                  "output that breaks Bazel remote cache hits for every " +
+                  "action that takes `make` as input.",
+        ),
+        "gnumake_sysroot": attr.label(
+            mandatory = False,
+            doc = "Optional sysroot passed to @gnumake's compiler via " +
+                  "--sysroot. Use together with gnumake_cc for a fully " +
+                  "hermetic GNU Make build.",
+        ),
     },
 )
 
@@ -112,8 +127,18 @@ def _orfs_repositories_impl(module_ctx):
         ],
     )
 
-    # GNU Make built from source
-    gnumake(name = "gnumake")
+    # GNU Make built from source.  When the root module provides a hermetic
+    # C compiler via orfs.default(gnumake_cc=...), pass it through so that
+    # the resulting `make` binary is byte-identical across machines.
+    gnumake_kwargs = {"name": "gnumake"}
+    root_defaults = module_ctx.modules[0].tags.default
+    if root_defaults:
+        first = root_defaults[0]
+        if first.gnumake_cc:
+            gnumake_kwargs["cc"] = first.gnumake_cc
+        if first.gnumake_sysroot:
+            gnumake_kwargs["sysroot"] = first.gnumake_sysroot
+    gnumake(**gnumake_kwargs)
 
     # Mock klayout that produces dummy GDS files — used as default
     # when no real klayout is provided by the consumer.
